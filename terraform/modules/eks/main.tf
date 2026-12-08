@@ -75,6 +75,13 @@ resource "aws_security_group_rule" "cluster_ingress_from_nodes" {
   source_security_group_id = aws_security_group.eks_nodes.id
 }
 
+resource "aws_kms_key" "eks_secrets" {
+  description             = "KMS key for EKS Kubernetes secrets envelope encryption"
+  deletion_window_in_days = 7
+  enable_key_rotation     = true
+  tags                    = var.tags
+}
+
 resource "aws_cloudwatch_log_group" "eks_cluster" {
   name              = "/aws/eks/${var.cluster_name}/cluster"
   retention_in_days = 14
@@ -100,6 +107,13 @@ resource "aws_eks_cluster" "this" {
     "controllerManager",
     "scheduler"
   ]
+
+  encryption_config {
+    provider {
+      key_arn = aws_kms_key.eks_secrets.arn
+    }
+    resources = ["secrets"]
+  }
 
   tags = var.tags
 

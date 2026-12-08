@@ -15,7 +15,7 @@ See [docs/architecture.md](docs/architecture.md) for the full diagram and securi
 │   └── modules/                # vpc, ecr, iam, eks (with IRSA & CloudWatch add-on)
 ├── k8s/                        # Namespace, Deployments, ClusterIP Services, ALB Ingress
 │   └── monitoring/             # Splunk Fluent Bit DaemonSet & Dynatrace DynaKube
-├── .github/workflows/          # Terraform CI/CD, ECR image build/push, EKS deploy
+├── .github/workflows/          # Security scan (Gitleaks/SonarQube), Terraform (Trivy/Checkov), ECR, EKS deploy
 └── docs/                       # Architecture and monitoring guides
 ```
 
@@ -55,6 +55,8 @@ Add the following in **GitHub Repository Settings -> Secrets and variables -> Ac
 | :--- | :--- | :--- |
 | Secret | `AWS_ROLE_ARN` | **Required.** IAM Role ARN trusted by GitHub OIDC (`token.actions.githubusercontent.com`) |
 | Secret | `TF_STATE_BUCKET` | *Optional.* Overrides the default S3 bucket (`pruthivn-eks-tfstate-ap-south-2`) |
+| Secret | `SONAR_TOKEN` | *Optional (required for SonarQube).* Authentication token for SonarQube Server / SonarQube Cloud |
+| Secret | `SONAR_HOST_URL` | *Optional.* Your self-hosted SonarQube URL (omit if using SonarQube Cloud) |
 | Variable | `AWS_REGION` | *Optional.* AWS region (default: `ap-south-2`) |
 | Variable | `EKS_CLUSTER_NAME` | *Optional.* EKS cluster name (default: `healthcare-eks-cluster`) |
 

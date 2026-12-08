@@ -5,11 +5,15 @@ on:
     branches: [main]
     paths:
       - "terraform/**"
+      - ".checkov.yaml"
+      - ".trivyignore"
       - ".github/workflows/terraform.yml"
   push:
     branches: [main]
     paths:
       - "terraform/**"
+      - ".checkov.yaml"
+      - ".trivyignore"
   workflow_dispatch:
 
 permissions:
@@ -59,9 +63,37 @@ jobs:
           tflint --init
           tflint --recursive
 
+  terraform-security:
+    name: Terraform Security Scan (Trivy and Checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run Trivy Terraform Config Scan
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: "config"
+          scan-ref: "terraform"
+          format: "table"
+          exit-code: "1"
+          severity: "CRITICAL,HIGH"
+          trivyignores: ".trivyignore"
+
+      - name: Setup Python for Checkov
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Checkov
+        run: pip install --no-cache-dir checkov
+
+      - name: Run Checkov Terraform Scan
+        run: checkov -d terraform --framework terraform --config-file .checkov.yaml
+
   plan:
     name: Terraform Plan
-    needs: lint-and-validate
+    needs: [lint-and-validate, terraform-security]
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
@@ -122,7 +154,7 @@ jobs:
 
   apply:
     name: Terraform Apply
-    needs: lint-and-validate
+    needs: [lint-and-validate, terraform-security]
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     environment: production
@@ -153,6 +185,7 @@ jobs:
             terraform import -input=false -var="state_bucket_name=${TF_STATE_BUCKET}" -var="aws_region=${{ env.AWS_REGION }}" aws_s3_bucket_versioning.terraform_state "${TF_STATE_BUCKET}" || true
             terraform import -input=false -var="state_bucket_name=${TF_STATE_BUCKET}" -var="aws_region=${{ env.AWS_REGION }}" aws_s3_bucket_server_side_encryption_configuration.terraform_state "${TF_STATE_BUCKET}" || true
             terraform import -input=false -var="state_bucket_name=${TF_STATE_BUCKET}" -var="aws_region=${{ env.AWS_REGION }}" aws_s3_bucket_public_access_block.terraform_state "${TF_STATE_BUCKET}" || true
+            terraform import -input=false -var="state_bucket_name=${TF_STATE_BUCKET}" -var="aws_region=${{ env.AWS_REGION }}" aws_s3_bucket_lifecycle_configuration.terraform_state "${TF_STATE_BUCKET}" || true
           fi
           terraform apply -auto-approve -input=false \
             -var="state_bucket_name=${TF_STATE_BUCKET}" \
