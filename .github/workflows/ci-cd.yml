@@ -57,7 +57,7 @@ jobs:
           if [ -n "$SONAR_TOKEN" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::warning::SONAR_TOKEN secret is not set; skipping SonarQube scan. Add SONAR_TOKEN (and SONAR_HOST_URL for self-hosted SonarQube) in GitHub Secrets."
+            echo "::warning::SONAR_TOKEN secret is not set; skipping SonarQube Cloud scan. Add SONAR_TOKEN in GitHub Secrets."
             echo "enabled=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -66,7 +66,8 @@ jobs:
         uses: SonarSource/sonarqube-scan-action@v8
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          args: ${{ vars.SONAR_ORGANIZATION != '' && format('-Dsonar.organization={0}', vars.SONAR_ORGANIZATION) || '' }}
 
   # ============================================================================
   # Stage 2: Terraform Validation & Security Scan (Fmt, Validate, TFLint, Checkov)
