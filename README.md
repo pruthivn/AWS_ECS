@@ -1,0 +1,118 @@
+# Healthcare Microservices on Amazon EKS
+
+End-to-end DevOps implementation deploying two containerized Node.js microservices (**Patient Service** and **Appointment Service**) onto **Amazon EKS** using **Terraform**, **Kubernetes (Kustomize + AWS ALB Ingress)**, **GitHub Actions CI/CD**, and **CloudWatch / Splunk / Dynatrace** observability.
+
+## Architecture
+
+See [docs/architecture.md](docs/architecture.md) for the full diagram and security design.
+
+```text
+├── services/
+│   ├── patient-service/        # Express API on port 3000 (/health, /patients)
+│   └── appointment-service/    # Express API on port 3001 (/health, /appointments)
+├── terraform/
+│   ├── bootstrap/              # One-time S3 state bucket (with native S3 locking)
+│   └── modules/                # vpc, ecr, iam, eks (with IRSA & CloudWatch add-on)
+├── k8s/                        # Namespace, Deployments, ClusterIP Services, ALB Ingress
+│   └── monitoring/             # Splunk Fluent Bit DaemonSet & Dynatrace DynaKube
+├── .github/workflows/          # Terraform CI/CD, ECR image build/push, EKS deploy
+└── docs/                       # Architecture and monitoring guides
+```
+
+---
+
+## Prerequisites
+
+- AWS account and AWS CLI v2
+- Terraform `>= 1.11.0` (for native S3 state locking via `use_lockfile`)
+- Docker (for local container builds)
+- `kubectl` and `helm`
+- GitHub repository with AWS OIDC IAM role configured
+
+---
+
+## Step 1: Terraform Remote State Bucket (Automated in CI/CD)
+
+The default S3 state bucket name is `pruthivn-eks-tfstate-ap-south-2` (configured in [terraform/bootstrap/variables.tf](terraform/bootstrap/variables.tf) and [.github/workflows/terraform.yml](.github/workflows/terraform.yml)), using S3 native state locking (`use_lockfile = true`).
+
+On push to `main` (or manual `workflow_dispatch`), `.github/workflows/terraform.yml` automatically runs `terraform/bootstrap` to create or reconcile this S3 bucket before initializing the main EKS stack. If you prefer a different globally unique bucket name, override it via the `TF_STATE_BUCKET` GitHub secret.
+
+If running locally instead:
+
+```bash
+cd terraform/bootstrap
+terraform init
+terraform apply
+```
+
+---
+
+## Step 2: Configure GitHub Actions Secrets & Variables
+
+Add the following in **GitHub Repository Settings -> Secrets and variables -> Actions**:
+
+| Type | Name | Description |
+| :--- | :--- | :--- |
+| Secret | `AWS_ROLE_ARN` | **Required.** IAM Role ARN trusted by GitHub OIDC (`token.actions.githubusercontent.com`) |
+| Secret | `TF_STATE_BUCKET` | *Optional.* Overrides the default S3 bucket (`pruthivn-eks-tfstate-ap-south-2`) |
+| Variable | `AWS_REGION` | *Optional.* AWS region (default: `ap-south-2`) |
+| Variable | `EKS_CLUSTER_NAME` | *Optional.* EKS cluster name (default: `healthcare-eks-cluster`) |
+
+---
+
+## Step 3: Provision EKS Infrastructure with Terraform
+
+You can let `.github/workflows/terraform.yml` run automatically (PR runs `fmt`, `validate`, `tflint`, and `plan`; merge to `main` runs `apply`), or run it locally:
+
+```bash
+cd terraform
+cp terraform.tfvars.example terraform.tfvars
+
+terraform init \
+  -backend-config="bucket=pruthivn-eks-tfstate-ap-south-2" \
+  -backend-config="region=ap-south-2" \
+  -backend-config="key=eks-cluster/terraform.tfstate" \
+  -backend-config="use_lockfile=true" \
+  -backend-config="encrypt=true"
+
+terraform plan
+terraform apply
+```
+
+This provisions:
+- VPC across 2 AZs with public & private subnets, IGW, and NAT Gateway
+- ECR repositories (`patient-service`, `appointment-service`)
+- IAM roles (cluster, nodes, IRSA for AWS Load Balancer Controller & CloudWatch)
+- Amazon EKS cluster with managed node group in private subnets
+- Core EKS add-ons (`vpc-cni`, `coredns`, `kube-proxy`, `amazon-cloudwatch-observability`)
+- AWS Load Balancer Controller via Helm
+
+---
+
+## Step 4: Build Images & Deploy to EKS
+
+Once `main` is pushed:
+1. `.github/workflows/build-push.yml` builds Docker images for `patient-service` and `appointment-service` and pushes them to ECR.
+2. `.github/workflows/deploy-eks.yml` updates image tags in `k8s/kustomization.yaml`, applies manifests with `kubectl apply -k k8s`, and verifies pod rollouts.
+
+### Verify Deployment
+
+```bash
+aws eks update-kubeconfig --name healthcare-eks-cluster --region ap-south-2
+kubectl get pods,svc,ingress -n healthcare-app
+```
+
+Retrieve the ALB DNS name from `kubectl get ingress -n healthcare-app` and test:
+
+```bash
+ALB_DNS=$(kubectl get ingress healthcare-ingress -n healthcare-app -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+curl http://$ALB_DNS/patients
+curl http://$ALB_DNS/appointments
+```
+
+---
+
+## Step 5: Monitoring & Logging
+
+- **CloudWatch** is enabled automatically by Terraform (control plane logs + Container Insights).
+- **Splunk** and **Dynatrace** manifests are in `k8s/monitoring/`. See [docs/monitoring-logging.md](docs/monitoring-logging.md) for secret setup and deployment commands.

@@ -1,0 +1,12 @@
+{
+  "name": "appointment-service",
+  "version": "1.0.0",
+  "description": "Appointment microservice for the EKS DevOps challenge",
+  "main": "index.js",
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
