@@ -362,3 +362,4 @@ jobs:
           kubectl rollout status deployment/patient-service -n healthcare-app --timeout=180s
           kubectl rollout status deployment/appointment-service -n healthcare-app --timeout=180s
           kubectl get svc,ingress -n healthcare-app
+
