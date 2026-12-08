@@ -26,6 +26,12 @@ variable "private_subnet_cidrs" {
   default     = ["10.0.10.0/24", "10.0.11.0/24"]
 }
 
+variable "availability_zones" {
+  description = "Pinned Availability Zone names for the VPC subnets."
+  type        = list(string)
+  default     = ["ap-south-2a", "ap-south-2b"]
+}
+
 variable "tags" {
   description = "Common tags applied to VPC resources."
   type        = map(string)

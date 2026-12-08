@@ -40,6 +40,12 @@ variable "private_subnet_cidrs" {
   default     = ["10.0.10.0/24", "10.0.11.0/24"]
 }
 
+variable "availability_zones" {
+  description = "Pinned Availability Zones for the VPC subnets."
+  type        = list(string)
+  default     = ["ap-south-2a", "ap-south-2b"]
+}
+
 variable "node_instance_types" {
   description = "EC2 instance types for EKS managed node group."
   type        = list(string)

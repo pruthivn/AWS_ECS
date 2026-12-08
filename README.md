@@ -15,7 +15,7 @@ See [docs/architecture.md](docs/architecture.md) for the full diagram and securi
 │   └── modules/                # vpc, ecr, iam, eks (with IRSA & CloudWatch add-on)
 ├── k8s/                        # Namespace, Deployments, ClusterIP Services, ALB Ingress
 │   └── monitoring/             # Splunk Fluent Bit DaemonSet & Dynatrace DynaKube
-├── .github/workflows/          # Security scan (Gitleaks/SonarQube), Terraform (Trivy/Checkov), ECR, EKS deploy
+├── .github/workflows/          # Single unified CI/CD pipeline (ci-cd.yml)
 └── docs/                       # Architecture and monitoring guides
 ```
 
@@ -33,9 +33,9 @@ See [docs/architecture.md](docs/architecture.md) for the full diagram and securi
 
 ## Step 1: Terraform Remote State Bucket (Automated in CI/CD)
 
-The default S3 state bucket name is `pruthivn-eks-tfstate-ap-south-2` (configured in [terraform/bootstrap/variables.tf](terraform/bootstrap/variables.tf) and [.github/workflows/terraform.yml](.github/workflows/terraform.yml)), using S3 native state locking (`use_lockfile = true`).
+The default S3 state bucket name is `pruthivn-eks-tfstate-ap-south-2` (configured in [terraform/bootstrap/variables.tf](terraform/bootstrap/variables.tf) and [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml)), using S3 native state locking (`use_lockfile = true`).
 
-On push to `main` (or manual `workflow_dispatch`), `.github/workflows/terraform.yml` automatically runs `terraform/bootstrap` to create or reconcile this S3 bucket before initializing the main EKS stack. If you prefer a different globally unique bucket name, override it via the `TF_STATE_BUCKET` GitHub secret.
+On push to `main` (or manual `workflow_dispatch`), [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) runs all stages sequentially in one pipeline (Gitleaks + SonarQube -> Terraform validate/lint + Checkov -> S3 bootstrap & Terraform apply -> Docker build + Trivy image scan + ECR push -> EKS deploy). If you prefer a different globally unique bucket name, override it via the `TF_STATE_BUCKET` GitHub secret.
 
 If running locally instead:
 
@@ -64,7 +64,7 @@ Add the following in **GitHub Repository Settings -> Secrets and variables -> Ac
 
 ## Step 3: Provision EKS Infrastructure with Terraform
 
-You can let `.github/workflows/terraform.yml` run automatically (PR runs `fmt`, `validate`, `tflint`, and `plan`; merge to `main` runs `apply`), or run it locally:
+You can let [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) run all stages automatically (PR runs security scans, `fmt`, `validate`, `tflint`, Checkov, `plan`, and image build/Trivy verification; merge to `main` applies Terraform, pushes images, and deploys to EKS), or run Terraform locally:
 
 ```bash
 cd terraform
@@ -93,9 +93,9 @@ This provisions:
 
 ## Step 4: Build Images & Deploy to EKS
 
-Once `main` is pushed:
-1. `.github/workflows/build-push.yml` builds Docker images for `patient-service` and `appointment-service` and pushes them to ECR.
-2. `.github/workflows/deploy-eks.yml` updates image tags in `k8s/kustomization.yaml`, applies manifests with `kubectl apply -k k8s`, and verifies pod rollouts.
+Once `main` is pushed, Stage 4 & Stage 5 in [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml) run automatically:
+1. Builds Docker images for `patient-service` and `appointment-service`, scans them with Trivy, and pushes them to ECR.
+2. Updates image tags in `k8s/`, applies manifests with `kubectl apply -k k8s`, and verifies pod rollouts.
 
 ### Verify Deployment
 
