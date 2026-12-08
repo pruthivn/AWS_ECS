@@ -20,7 +20,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: arn:aws:iam::116588157966:role/Hcl_cicd
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ap-south-2
 
       - name: Verify AWS Identity
         run: aws sts get-caller-identity
