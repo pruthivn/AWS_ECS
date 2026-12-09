@@ -7,6 +7,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      action:
+        description: "Pipeline action (deploy or destroy)"
+        required: true
+        type: choice
+        default: "deploy"
+        options:
+          - deploy
+          - destroy
       image_tag:
         description: "Optional Docker image tag override for deployment (defaults to commit SHA)"
         required: false
@@ -28,6 +36,7 @@ jobs:
   # ============================================================================
   gitleaks:
     name: Stage 1 - Gitleaks Secret Scan
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'destroy'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -42,6 +51,7 @@ jobs:
 
   sonarqube:
     name: Stage 1 - SonarQube Scan
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'destroy'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -75,6 +85,7 @@ jobs:
   # ============================================================================
   terraform-validate:
     name: Stage 2 - Terraform Validate & Lint
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'destroy'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -112,6 +123,7 @@ jobs:
 
   terraform-checkov:
     name: Stage 2 - Checkov Terraform Scan
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'destroy'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -195,7 +207,7 @@ jobs:
   terraform-apply:
     name: Stage 3 - Terraform Bootstrap & Apply
     needs: [gitleaks, sonarqube, terraform-validate, terraform-checkov]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.event.inputs.action != 'destroy')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -325,7 +337,7 @@ jobs:
   deploy-eks:
     name: Stage 5 - Deploy to Amazon EKS
     needs: [build-and-push]
-    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.event.inputs.action != 'destroy')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -366,4 +378,86 @@ jobs:
           kubectl rollout status deployment/patient-service -n healthcare-app --timeout=180s
           kubectl rollout status deployment/appointment-service -n healthcare-app --timeout=180s
           kubectl get svc,ingress -n healthcare-app
+
+  # ============================================================================
+  # Stage 6: Destroy EKS Infrastructure (Manual workflow_dispatch action=destroy)
+  # ============================================================================
+  terraform-destroy:
+    name: Stage 6 - Terraform Destroy
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v6.1.0
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.11.4"
+
+      - name: Clean up Kubernetes Ingress and AWS ELB resources
+        run: |
+          if aws eks update-kubeconfig --name "${{ env.EKS_CLUSTER_NAME }}" --region "${{ env.AWS_REGION }}" 2>/dev/null; then
+            kubectl delete ingress --all -n healthcare-app --ignore-not-found --timeout=120s || true
+            kubectl delete namespace healthcare-app --ignore-not-found --timeout=120s || true
+            kubectl delete dynakube --all -n dynatrace --ignore-not-found --timeout=60s || true
+            kubectl delete namespace dynatrace logging --ignore-not-found --timeout=120s || true
+            sleep 20
+          fi
+
+          # Safety net: remove any remaining ALB/TargetGroups/SGs tagged for this EKS cluster
+          LB_ARNS=$(aws resourcegroupstaggingapi get-resources \
+            --region "${{ env.AWS_REGION }}" \
+            --resource-type-filters "elasticloadbalancing:loadbalancer" \
+            --tag-filters "Key=elbv2.k8s.aws/cluster,Values=${{ env.EKS_CLUSTER_NAME }}" \
+            --query "ResourceTagMappingList[].ResourceARN" --output text 2>/dev/null || true)
+          for arn in $LB_ARNS; do
+            echo "Deleting leftover ALB: $arn"
+            aws elbv2 delete-load-balancer --region "${{ env.AWS_REGION }}" --load-balancer-arn "$arn" || true
+          done
+          if [ -n "$LB_ARNS" ]; then
+            echo "Waiting for ALB ENIs to detach..."
+            sleep 30
+          fi
+
+          TG_ARNS=$(aws resourcegroupstaggingapi get-resources \
+            --region "${{ env.AWS_REGION }}" \
+            --resource-type-filters "elasticloadbalancing:targetgroup" \
+            --tag-filters "Key=elbv2.k8s.aws/cluster,Values=${{ env.EKS_CLUSTER_NAME }}" \
+            --query "ResourceTagMappingList[].ResourceARN" --output text 2>/dev/null || true)
+          for arn in $TG_ARNS; do
+            echo "Deleting leftover Target Group: $arn"
+            aws elbv2 delete-target-group --region "${{ env.AWS_REGION }}" --target-group-arn "$arn" || true
+          done
+
+          SG_IDS=$(aws ec2 describe-security-groups \
+            --region "${{ env.AWS_REGION }}" \
+            --filters "Name=tag:elbv2.k8s.aws/cluster,Values=${{ env.EKS_CLUSTER_NAME }}" \
+            --query "SecurityGroups[].GroupId" --output text 2>/dev/null || true)
+          for sg in $SG_IDS; do
+            echo "Deleting leftover ALB Security Group: $sg"
+            aws ec2 delete-security-group --region "${{ env.AWS_REGION }}" --group-id "$sg" || true
+          done
+
+      - name: Terraform Init
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        env:
+          TF_STATE_BUCKET: ${{ secrets.TF_STATE_BUCKET || 'pruthivn-eks-tfstate-ap-south-2' }}
+        run: |
+          terraform init \
+            -backend-config="bucket=${TF_STATE_BUCKET}" \
+            -backend-config="region=${{ env.AWS_REGION }}" \
+            -backend-config="key=eks-cluster/terraform.tfstate" \
+            -backend-config="use_lockfile=true" \
+            -backend-config="encrypt=true"
+
+      - name: Terraform Destroy
+        working-directory: ${{ env.TF_WORKING_DIR }}
+        run: terraform destroy -auto-approve -input=false
 
