@@ -55,7 +55,7 @@ data:
         Tag               kube.*
         Path              /var/log/containers/*.log
         Parser            cri
-        DB                /var/log/flb_kube.db
+        DB                /flb-state/flb_kube.db
         Mem_Buf_Limit     10MB
         Skip_Long_Lines   On
 
@@ -75,7 +75,7 @@ data:
         Port          8088
         Splunk_Token  ${SPLUNK_HEC_TOKEN}
         TLS           On
-        TLS.Verify    On
+        TLS.Verify    Off
         Message_Key   log
   parsers.conf: |
     [PARSER]
@@ -114,6 +114,8 @@ spec:
               readOnly: true
             - name: config
               mountPath: /fluent-bit/etc/
+            - name: flb-state
+              mountPath: /flb-state
           resources:
             requests:
               cpu: 50m
@@ -128,3 +130,5 @@ spec:
         - name: config
           configMap:
             name: fluent-bit-splunk-config
+        - name: flb-state
+          emptyDir: {}

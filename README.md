@@ -4,7 +4,7 @@ End-to-end DevOps implementation deploying two containerized Node.js microservic
 
 ## Architecture
 
-See [docs/architecture.md](docs/architecture.md) for the full diagram and security design.
+See [docs/architecture.md](docs/architecture.md) for the full diagram and security design, and [docs/kubernetes-components.md](docs/kubernetes-components.md) for a complete breakdown of all EKS namespaces, workloads, services, ingress, and add-ons.
 
 ```text
 ├── services/
@@ -117,4 +117,4 @@ curl http://$ALB_DNS/appointments
 ## Step 5: Monitoring & Logging
 
 - **CloudWatch** is enabled automatically by Terraform (control plane logs + Container Insights).
-- **Splunk** and **Dynatrace** manifests are in `k8s/monitoring/`. See [docs/monitoring-logging.md](docs/monitoring-logging.md) for secret setup and deployment commands.
+- **Splunk** and **Dynatrace** manifests are in `k8s/monitoring/`. See [k8s/monitoring/README.md](k8s/monitoring/README.md) (setup, troubleshooting fixes, and live demo walkthrough) and [docs/monitoring-logging.md](docs/monitoring-logging.md).

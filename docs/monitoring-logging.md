@@ -1,6 +1,6 @@
 # Monitoring and Logging Overview
 
-This project combines native AWS observability (**CloudWatch**) with enterprise observability manifests for **Splunk** and **Dynatrace**.
+This project combines native AWS observability (**CloudWatch**) with enterprise observability integrations for **Splunk** and **Dynatrace**. For the full configuration notes, troubleshooting fixes, and live demo walkthrough, see [k8s/monitoring/README.md](../k8s/monitoring/README.md).
 
 ## 1. AWS CloudWatch (Provisioned Automatically via Terraform)
 
