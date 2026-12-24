@@ -118,3 +118,9 @@ curl http://$ALB_DNS/appointments
 
 - **CloudWatch** is enabled automatically by Terraform (control plane logs + Container Insights).
 - **Splunk** and **Dynatrace** manifests are in `k8s/monitoring/`. See [k8s/monitoring/README.md](k8s/monitoring/README.md) (setup, troubleshooting fixes, and live demo walkthrough) and [docs/monitoring-logging.md](docs/monitoring-logging.md).
+
+---
+
+## Step 6: GitOps Deployment (Argo CD)
+
+- **Argo CD** watches `k8s/` on `main` (`argocd/healthcare-app.yaml`) and automatically syncs image tag updates committed by Stage 5 of [.github/workflows/ci-cd.yml](.github/workflows/ci-cd.yml). See [docs/argocd-gitops-setup.md](docs/argocd-gitops-setup.md) for the full setup and operations guide.
