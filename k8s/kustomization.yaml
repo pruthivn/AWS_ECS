@@ -2,17 +2,17 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 resources:
-  - namespace.yaml
-  - patient-service/deployment.yaml
-  - patient-service/service.yaml
-  - appointment-service/deployment.yaml
-  - appointment-service/service.yaml
-  - ingress.yaml
+- namespace.yaml
+- patient-service/deployment.yaml
+- patient-service/service.yaml
+- appointment-service/deployment.yaml
+- appointment-service/service.yaml
+- ingress.yaml
 
 images:
-  - name: patient-service
-    newName: 116588157966.dkr.ecr.ap-south-2.amazonaws.com/patient-service
-    newTag: latest
-  - name: appointment-service
-    newName: 116588157966.dkr.ecr.ap-south-2.amazonaws.com/appointment-service
-    newTag: latest
+- name: appointment-service
+  newName: 116588157966.dkr.ecr.ap-south-2.amazonaws.com/appointment-service
+  newTag: 5b7e632282bc5160df2201c39827376d8ff18127
+- name: patient-service
+  newName: 116588157966.dkr.ecr.ap-south-2.amazonaws.com/patient-service
+  newTag: 5b7e632282bc5160df2201c39827376d8ff18127
