@@ -5,6 +5,10 @@ on:
     branches: [main]
   push:
     branches: [main]
+    paths-ignore:
+      - "k8s/**"
+      - "argocd/**"
+      - "docs/**"
   workflow_dispatch:
     inputs:
       action:
@@ -332,16 +336,22 @@ jobs:
             ${{ steps.login-ecr.outputs.registry }}/${{ matrix.service }}:latest
 
   # ============================================================================
-  # Stage 5: Deploy Microservices to Amazon EKS
+  # Stage 5: Update Kustomize Image Tags in Git for Argo CD Auto-Deploy
   # ============================================================================
   deploy-eks:
-    name: Stage 5 - Deploy to Amazon EKS
+    name: Stage 5 - Update Image Tags for Argo CD
     needs: [build-and-push]
     if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.event.inputs.action != 'destroy')
+    permissions:
+      contents: write
+      id-token: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -353,31 +363,51 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
-      - name: Update kubeconfig for EKS
-        run: |
-          aws eks update-kubeconfig \
-            --name "${{ env.EKS_CLUSTER_NAME }}" \
-            --region "${{ env.AWS_REGION }}"
-
-      - name: Set image tags in Kubernetes manifests
+      - name: Update image tags in k8s/kustomization.yaml
         working-directory: k8s
         run: |
           REGISTRY="${{ steps.login-ecr.outputs.registry }}"
           TAG="${{ github.event.inputs.image_tag || github.sha }}"
-          kustomize edit set image \
-            patient-service="${REGISTRY}/patient-service:${TAG}" \
-            appointment-service="${REGISTRY}/appointment-service:${TAG}" || \
-          (sed -i "s|image: patient-service:latest|image: ${REGISTRY}/patient-service:${TAG}|g" patient-service/deployment.yaml && \
-           sed -i "s|image: appointment-service:latest|image: ${REGISTRY}/appointment-service:${TAG}|g" appointment-service/deployment.yaml)
+          if command -v kustomize >/dev/null 2>&1; then
+            kustomize edit set image \
+              patient-service="${REGISTRY}/patient-service:${TAG}" \
+              appointment-service="${REGISTRY}/appointment-service:${TAG}"
+          else
+            cat > kustomization.yaml <<EOF
+          apiVersion: kustomize.config.k8s.io/v1beta1
+          kind: Kustomization
 
-      - name: Apply Kubernetes manifests
-        run: kubectl apply -k k8s
+          resources:
+            - namespace.yaml
+            - patient-service/deployment.yaml
+            - patient-service/service.yaml
+            - appointment-service/deployment.yaml
+            - appointment-service/service.yaml
+            - ingress.yaml
 
-      - name: Verify rollout status
+          images:
+            - name: patient-service
+              newName: ${REGISTRY}/patient-service
+              newTag: ${TAG}
+            - name: appointment-service
+              newName: ${REGISTRY}/appointment-service
+              newTag: ${TAG}
+          EOF
+          fi
+
+      - name: Commit and push updated image tags to main
         run: |
-          kubectl rollout status deployment/patient-service -n healthcare-app --timeout=180s
-          kubectl rollout status deployment/appointment-service -n healthcare-app --timeout=180s
-          kubectl get svc,ingress -n healthcare-app
+          TAG="${{ github.event.inputs.image_tag || github.sha }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add k8s/kustomization.yaml
+          if git diff --cached --quiet; then
+            echo "No image tag changes to commit."
+            exit 0
+          fi
+          git commit -m "chore(gitops): update image tags to ${TAG} [skip ci]"
+          git pull --rebase origin main
+          git push origin main
 
   # ============================================================================
   # Stage 6: Destroy EKS Infrastructure (Manual workflow_dispatch action=destroy)

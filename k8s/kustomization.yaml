@@ -8,3 +8,11 @@ resources:
   - appointment-service/deployment.yaml
   - appointment-service/service.yaml
   - ingress.yaml
+
+images:
+  - name: patient-service
+    newName: 116588157966.dkr.ecr.ap-south-2.amazonaws.com/patient-service
+    newTag: latest
+  - name: appointment-service
+    newName: 116588157966.dkr.ecr.ap-south-2.amazonaws.com/appointment-service
+    newTag: latest
