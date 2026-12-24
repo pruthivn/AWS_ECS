@@ -69,7 +69,7 @@ Create the `argocd` namespace and install the official stable Argo CD manifests:
 
 ```powershell
 kubectl create namespace argocd
-kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+kubectl apply --server-side --force-conflicts -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 ```
 
 Wait until all core Argo CD pods are ready:
